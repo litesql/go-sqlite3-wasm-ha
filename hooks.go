@@ -3,11 +3,13 @@ package sqliteha
 import (
 	"context"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"log/slog"
 
 	"github.com/litesql/go-ha"
 	sqlite3 "github.com/ncruces/go-sqlite3"
+	sqlite3driver "github.com/ncruces/go-sqlite3/driver"
 )
 
 type execQuerier interface {
@@ -27,6 +29,14 @@ type wasmConn struct {
 	SQLiteConn
 }
 
+func (c wasmConn) Close() error {
+	var err error
+	for stmt := range c.Raw().Stmts() {
+		err = errors.Join(err, stmt.Close())
+	}
+	return errors.Join(err, c.SQLiteConn.Close())
+}
+
 func (c wasmConn) Deserialize(b []byte, _ string) error {
 	return fmt.Errorf("Not implemented")
 }
@@ -35,7 +45,26 @@ func (c wasmConn) UnwrapSQLiteConn() driver.Conn {
 	return c.SQLiteConn
 }
 
-type hooksAdapter struct{}
+type noHooksConnector struct {
+	dsn string
+	drv *sqlite3driver.SQLite
+}
+
+func (c *noHooksConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	return c.drv.Open(c.dsn)
+}
+
+func (c *noHooksConnector) Driver() driver.Driver {
+	return c.drv
+}
+
+type hooksAdapter struct {
+	drv *sqlite3driver.SQLite
+}
+
+func (a *hooksAdapter) NoHooksConnector(dsn string) (driver.Connector, error) {
+	return &noHooksConnector{dsn: dsn, drv: a.drv}, nil
+}
 
 func (a *hooksAdapter) WrapConn(c driver.Conn, _ *ha.Connector) (ha.SQLiteConn, error) {
 	sqliteConn, ok := c.(SQLiteConn)

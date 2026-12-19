@@ -6,8 +6,6 @@ import (
 	"database/sql/driver"
 	"fmt"
 	"strings"
-	"sync"
-	_ "unsafe"
 
 	"github.com/litesql/go-ha"
 	sqlite3 "github.com/ncruces/go-sqlite3/driver"
@@ -25,7 +23,6 @@ func init() {
 }
 
 type Driver struct {
-	once    sync.Once
 	Options []ha.Option
 }
 
@@ -59,7 +56,9 @@ func (d *Driver) OpenConnector(name string) (driver.Connector, error) {
 	opts = append(opts, d.Options...)
 	drv := new(sqlite3.SQLite)
 	return ha.NewConnector(dsn, drv, func() ha.ConnHooksProvider {
-		return ha.NewSQLiteHooksProvider(&hooksAdapter{})
+		return ha.NewSQLiteHooksProvider(&hooksAdapter{
+			drv: drv,
+		})
 	}, Backup, opts...)
 }
 
@@ -72,6 +71,8 @@ func NewConnector(name string, opts ...ha.Option) (*ha.Connector, error) {
 	opts = append(opts, nameOpts...)
 	drv := new(sqlite3.SQLite)
 	return ha.NewConnector(dsn, drv, func() ha.ConnHooksProvider {
-		return ha.NewSQLiteHooksProvider(&hooksAdapter{})
+		return ha.NewSQLiteHooksProvider(&hooksAdapter{
+			drv: drv,
+		})
 	}, Backup, opts...)
 }
